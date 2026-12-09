@@ -487,7 +487,7 @@ nutNhanDienToanBo.addEventListener("click", async (event) => {
   const chuaXacMinh = danhSachKhachLuuTru.filter(
     (khach) => khach.file && !khach.daNhanDien,
   );
-
+  nutNhanDienToanBo.disabled = true;
   if (chuaXacMinh.length === 0) {
     alert("Tất cả khách đã có ảnh được nhận diện xong!");
     return;
@@ -508,11 +508,15 @@ nutNhanDienToanBo.addEventListener("click", async (event) => {
 
       let response;
       try {
+
         response = await fetch(`${OCR_API_BASE}/api/nhan-dien-cccd`, {
           method: "POST",
           body: formData,
           signal: controller.signal,
         });
+
+      } catch (error) {
+        console.error("LỖI:", error);
       } finally {
         clearTimeout(timeoutId);
       }

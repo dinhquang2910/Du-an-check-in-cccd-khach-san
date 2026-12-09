@@ -4,7 +4,6 @@ const session = require("express-session");
 const { pool, query } = require("./db");
 const http = require("http");
 const { Server } = require("socket.io");
-// const { Transaction } = require("mssql");
 require("dotenv").config();
 
 const app = express();
@@ -12,8 +11,6 @@ const server = http.createServer(app);
 const PORT = process.env.PORT || 3000;
 const path = require("path");
 
-// Cho phép Express phục vụ toàn bộ file tĩnh (HTML, CSS, JS, ảnh) trong thư mục Fronend
-// Serve các file tĩnh ở thư mục gốc và thư mục Fronend
 app.use(express.static(path.join(__dirname, "..")));
 app.use(express.static(path.join(__dirname, "../Fronend")));
 
@@ -36,7 +33,7 @@ io.on("connection", (socket) => {
     console.log("Client ngắt kết nối Socket.io:", socket.id);
   });
 });
-// 1. Cấu hình CORS
+//Cấu hình CORS
 app.use(
   cors({
     origin: true,

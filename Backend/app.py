@@ -1,16 +1,16 @@
-from flask import Flask, request, jsonify
-from flask_cors import CORS
+from fastapi import FastAPI, File, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from ultralytics import YOLO
 import cv2
 import numpy as np
 import easyocr
 import re
 import unicodedata
-
-
 import time
-
 from pathlib import Path
+import gc
+import torch
 
 POSE_WEIGHTS_PATH = Path(
     r"D:\Duancheckinkhachsanonline\Backend\yolo_pose\runs_pose\cccd_4corners_v3\weights\best.pt"
@@ -26,14 +26,6 @@ def get_pose_model():
     return _pose_model
 
 
-app = Flask(__name__)
-CORS(app, resources={r"/api/*": {"origins": "*"}})
-CORS(app)
-# tietkiemcpu
-import gc
-import torch
-
-# Giới hạn số luồng CPU
 torch.set_num_threads(1)
 
 _yolo_model = None
@@ -44,9 +36,20 @@ def release_temp_memory():
     gc.collect()
 
 
-@app.route("/health", methods=["GET"])
+app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health")
 def health_check():
-    return jsonify({"status": "ok"}), 200
+    return {"status": "ok"}
 
 
 def get_yolo_model():
@@ -593,36 +596,38 @@ def align_cccd_with_pose(image, conf=0.25):
         return None
 
 
-@app.route("/api/nhan-dien-cccd", methods=["POST"])
-def nhan_dien_cccd():
-    print(
-        "FLASK ĐÃ NHẬN REQUEST",
-        flush=True,
-    )
+@app.post("/api/nhan-dien-cccd")
+async def nhan_dien_cccd(file: UploadFile = File(...)):
+    print("FASTAPI ĐÃ NHẬN REQUEST", flush=True)
     try:
-        if "file" not in request.files:
-            return jsonify(
-                {"success": False, "message": "Không tìm thấy file ảnh"}
-            ), 400
+        contents = await file.read()
+        if not contents:
+            return JSONResponse(
+                status_code=400,
+                content={"success": False, "message": "Không tìm thấy file ảnh"},
+            )
 
-        file = request.files["file"]
-        npimg = np.frombuffer(file.read(), np.uint8)
+        npimg = np.frombuffer(contents, np.uint8)
         img = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
 
         if img is None:
-            return jsonify({"success": False, "message": "File ảnh bị lỗi"}), 400
+            return JSONResponse(
+                status_code=400,
+                content={"success": False, "message": "File ảnh bị lỗi"},
+            )
 
         results = get_yolo_model()(img, conf=0.30, imgsz=960, verbose=False)
 
         boxes = results[0].boxes
 
         if boxes is None or len(boxes) == 0:
-            return jsonify(
-                {
+            return JSONResponse(
+                status_code=400,
+                content={
                     "success": False,
                     "message": "Không nhận diện được CCCD. Vui lòng chụp lại ảnh rõ nét",
-                }
-            ), 400
+                },
+            )
 
         all_boxes = boxes.xyxy.cpu().numpy()
 
@@ -648,16 +653,12 @@ def nhan_dien_cccd():
         anh_cccd = img[y1:y2, x1:x2]
 
         if anh_cccd.size == 0:
-            return jsonify(
-                {"success": False, "message": "Không thể cắt vùng CCCD"}
-            ), 400
+            return JSONResponse(
+                status_code=400,
+                content={"success": False, "message": "Không thể cắt vùng CCCD"},
+            )
 
         print("Kích thước ảnh crop:", anh_cccd.shape)
-
-        if anh_cccd.size == 0:
-            return jsonify(
-                {"success": False, "message": "Không thể cắt vùng CCCD"}
-            ), 400
 
         start_time = time.time()
         anh_aligned = align_cccd_with_pose(anh_cccd)
@@ -707,14 +708,22 @@ def nhan_dien_cccd():
         for key, value in data.items():
             print(f"{key}: {value}")
 
-        return jsonify({"success": True, "data": data})
+        release_temp_memory()
+        return {"success": True, "data": data}
 
     except Exception as e:
         print("Lỗi nhận diện CCCD:", str(e))
-        return jsonify(
-            {"success": False, "message": "Lỗi xử lý ảnh CCCD", "error": str(e)}
-        ), 500
+        return JSONResponse(
+            status_code=500,
+            content={
+                "success": False,
+                "message": "Lỗi xử lý ảnh CCCD",
+                "error": str(e),
+            },
+        )
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    import uvicorn
+
+    uvicorn.run("app:app", host="0.0.0.0", port=5000, reload=True)
